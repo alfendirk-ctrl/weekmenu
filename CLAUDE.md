@@ -146,6 +146,10 @@ The row ids stay `ontbijt_shelley` / `lunch_shelley` — they are in every store
 
 `etersAt` is memoised in `_etersCache` because `rateBadge` asks for it once per recipe card; `render()` and `set()` clear it.
 
+### iPhone-widget
+
+`widgetScript(hid)` bouwt een Scriptable-script (menu van vandaag + volgende maaltijd) dat de sync-rij via de Supabase REST-API leest. De sync-code is het enige geheim: het script gaat via `kopieerWidgetScript()` (knop in het sync-venster) naar het klembord en staat **nooit** in de repo. De rijen-lijst in het script spiegelt `ROWS`; wijzig je die, pas dan ook het script aan.
+
 ### Notities
 
 One note per week, not per day: `S.notes.week`, in the same `wm_notes_YYYY-MM-DD` store as the (now removed) per-day notes, so it syncs and travels with the week for free. The field lives in the planner's week column as `#weeknotitie` and is written by `onWeekNote`, which schedules a sync the way `setAvondSnack` does. Old `S.notes[day].algemeen` values stay in storage but nothing reads them any more; the export lost its "Opmerkingen" column and carries the week note under the title instead.
