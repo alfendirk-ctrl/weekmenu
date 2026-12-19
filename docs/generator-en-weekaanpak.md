@@ -28,3 +28,15 @@ Days that are off (`plan:false`) are skipped entirely; `maxTijd` filters the can
 Slots can be pinned (`S.wiz.locks`, keyed `"<wo>_<day>_<rowId>"`); pinned slots survive regeneration and count as context for the rest of the week. The wizard opens on step 0 (`wizStart()`); the proposal (step 4) is generated when you leave step 2, and from the proposal you can jump back to steps 0 and 2.
 
 Diversity, measured over 12 simulated weeks: 55 unique dinners (was 40), 0 dinners repeated from the previous week (was 7/84). Earlier measure over 8 weeks (before the mealprep slot was dropped): ~93 unique ingredients per week with reuse on vs ~111 off, 36 unique dinners across those weeks, 4/49 dinners repeated from the week before, 0 repeats within a week.
+
+## Stapel — eerst alles één keer
+
+`stapelAlle(skip)` leidt per maaltijdsoort (`STAPEL_CATS`: diner streng, lunch en ontbijt zacht, tussendoortjes doen niet mee) af welke recepten in de huidige ronde al aan de beurt waren. Er is geen eigen lijst: de functie loopt alle `wm_week_*` door (ook toekomstige weken) en telt wat in een slot staat. Zijn alle recepten van een soort geweest, dan begint de ronde opnieuw (`rondes`). Wissen of vervangen in de planner geeft een recept dus vanzelf terug. Recepten met twee duimen omlaag doen niet mee.
+
+- `stapelStraf(rc, stapel, schaal)`: diner −60 (−4 bij een duim omhoog), ontbijt/lunch −2,2 (−0,8). In `genScore` direct na de −100 voor "al deze week". Valt de stapel leeg, dan begint hij vanzelf opnieuw, want dan is niemand meer "gehad".
+- De wizard geeft de weken die hij plant als `skip` mee, anders zou je voorstel zichzelf als "gehad" tellen. `wizRerollSlot` slaat de eigen week over.
+- De losse kiezer (`kiesUitAlles`) gebruikt dezelfde straf met schaal 0,05: een zachte voorkeur, geen regel.
+- Slotkiezer: recepten die nog niet aan de beurt waren staan bovenaan, de rest staat gedimd met "gehad 3 dec", plus het filter "Alleen nog niet gehad" (`S.pickNieuw`).
+- Receptenkast: bij het filter Diner/Lunch/Ontbijt staat "Diner: 35 van 56 gehad · ronde 3" en de knop "Stapel opnieuw beginnen" (`stapelReset`, slaat de datum op in `wm_stapel_v1`).
+
+Gemeten met 22 gesimuleerde weken diner: 0 herhalingen binnen de eerste ronde van 56 recepten, alle 56 recepten gebruikt.

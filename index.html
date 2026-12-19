@@ -563,6 +563,10 @@ svg{display:block;flex:0 0 auto}
 .picker-card{text-align:left;padding:var(--s-3);border:1px solid var(--line);
   border-radius:var(--r-md);background:var(--surface);
   transition:border-color .16s var(--ease),background .14s var(--ease)}
+.picker-card.gehad{opacity:.55}
+.picker-card.gehad:hover{opacity:1}
+.stapel-rij{display:flex;gap:var(--s-3);align-items:center;flex-wrap:wrap;margin-bottom:var(--s-3)}
+.stapel-tel{font-family:var(--num);font-size:var(--t-xs);color:var(--ink-3);font-variant-numeric:tabular-nums;align-self:center}
 .picker-card:hover{border-color:var(--accent-line);background:var(--accent-soft)}
 .pc-name{font-weight:600;font-size:var(--t-sm);line-height:1.3;overflow-wrap:break-word}
 .pc-meta{font-family:var(--num);font-variant-numeric:tabular-nums;
@@ -2200,7 +2204,7 @@ function recipesForRow(rowId){
 function pickSlot(day,rowId){
   const rc=S.week[day]&&S.week[day][rowId];
   if(rc&&!isGeen(rc)){set({detail:{rc,day,rowId},detailTab:"ing"});}
-  else{set({picker:{day,rowId},search:"",pickTags:[]});}
+  else{set({picker:{day,rowId},search:"",pickTags:[],pickNieuw:false});}
 }
 function assignRecipe(rc){
   if(!S.picker)return;
@@ -3499,7 +3503,7 @@ function kiesUitAlles(cat,tags,gehad){
   // de kortste lijst — gemeten kwam er dan veertig keer achter elkaar een
   // tussendoortje uit. Hier telt alleen: verras me, maar niet met wat je net
   // op hebt of wat al op het menu staat, en niet met wat jullie niet lusten.
-  const recent=recentlyUsed(4);
+  const recent=recentlyUsed(4), stapel=stapelAlle();
   const week=weekAt(S.weekOffset||0)||{};
   const staatAl=new Set();
   DAYS.forEach(d=>ROWS.forEach(row=>{
@@ -3509,6 +3513,7 @@ function kiesUitAlles(cat,tags,gehad){
   const ranked=pool.map(rc=>{
     let s=Math.random();
     s-=(recent[rc.id]||0)*0.8;
+    s-=stapelStraf(rc,stapel,0.05);
     if(staatAl.has(rc.id))s-=2;
     const r=rateScore(rc.id);
     s+=(r<=-2?-50:r*0.8);
@@ -3719,6 +3724,9 @@ function renderRecepten(){
       <button class="chip ${S.recVoor==="dirk"?"active":""}" onclick="set({recVoor:S.recVoor==='dirk'?'all':'dirk'})">Voor Dirk</button>
     </div>
     ${renderTagFilter("recTags",alle)}
+    ${(()=>{const sc=STAPEL_CATS[S.recFilter];if(!sc)return "";const st=stapelAlle()[S.recFilter];
+      return `<div class="stapel-rij"><span class="stapel-tel">${sc.label}: ${st.gehad.size} van ${st.totaal} gehad${st.rondes?` · ronde ${st.rondes+1}`:""}</span>
+        <button class="btn btn-line" onclick="stapelReset('${S.recFilter}')">Stapel opnieuw beginnen</button></div>`;})()}
     <button class="btn btn-line" style="margin-bottom:var(--s-4)"
       onclick="set({addOpen:true,editRc:null,addTab:'manual',formVoor:'beiden',addCat:null})">${ic("plus",17)} Recept toevoegen</button>
     ${list.length===0?`<div class="empty"><div class="empty-title">Niets gevonden</div><p>Probeer een andere zoekterm of filter.</p></div>`
@@ -3927,7 +3935,10 @@ function renderPicker(){
   const voor=row.apart?"voor Dirk":(apart&&vw==="shelley")?"voor Shelley"
     :(vw==="dirk"&&!eetMee("shelley"))?"voor Dirk":"voor iedereen";
   const basis=recipesForRow(rowId);
-  const list=basis.filter(rc=>heeftTags(rc,S.pickTags));
+  const stap=STAPEL_CATS[row.cat]?stapelAlle()[row.cat]:null;
+  const gehad=rc=>!!(stap&&stap.gehad.has(rc.id));
+  const list=basis.filter(rc=>heeftTags(rc,S.pickTags)&&!(S.pickNieuw&&gehad(rc)))
+    .map((rc,i)=>({rc,i})).sort((a,b)=>(gehad(a.rc)-gehad(b.rc))||(a.i-b.i)).map(x=>x.rc);
   const rest=rowId==="diner"?leftoverSources(day):[];
   return `
   <div class="overlay" onclick="set({picker:null})">
@@ -3942,6 +3953,8 @@ function renderPicker(){
       <input id="zoek-slot" class="search" placeholder="Zoeken…" value="${esc(S.search)}"
         oninput="S.search=this.value;clearTimeout(window._pt);window._pt=setTimeout(render,200)">
       ${renderTagFilter("pickTags",basis)}
+      ${stap?`<div class="chips"><button class="chip ${S.pickNieuw?"active":""}" onclick="set({pickNieuw:!S.pickNieuw})">Alleen nog niet gehad</button>
+        <span class="stapel-tel">${stap.gehad.size} van ${stap.totaal} gehad</span></div>`:""}
       <div style="display:flex;gap:var(--s-2);flex-wrap:wrap;margin-bottom:var(--s-4)">
         ${rest.length?`<button class="btn btn-line" onclick="set({leftoverPick:{day:'${day}',rowId:'${rowId}'},picker:null})">${ic("restjes",17)} Restjes</button>`:""}
         ${geenKnoppen(rowId,"assignGeen")}
@@ -3951,9 +3964,9 @@ function renderPicker(){
       ${list.length===0?`<div class="empty"><div class="empty-title">Niets gevonden</div><p>${S.pickTags.length?"Geen recept met deze tags voor dit slot.":"Probeer een andere zoekterm."}</p></div>`:`
       <div class="picker-grid">
         ${list.map(rc=>`
-          <button class="picker-card" onclick="assignRcById(${rc.id})">
+          <button class="picker-card ${gehad(rc)?"gehad":""}" onclick="assignRcById(${rc.id})">
             <div class="pc-name">${esc(rc.name)}</div>
-            <div class="pc-meta">${esc(rc.time)} · ${rc.servings||2}p</div>
+            <div class="pc-meta">${esc(rc.time)} · ${rc.servings||2}p${gehad(rc)&&stap.laatst[rc.id]?` · gehad ${stapelDatum(stap.laatst[rc.id])}`:""}</div>
           </button>`).join("")}
       </div>`}
     </div>
@@ -4258,12 +4271,69 @@ function recentlyUsed(weeksBack,basis){
   }
   return out;
 }
+// ===================== STAPEL =====================
+// Een kaartspel per maaltijdsoort: elk recept is één keer aan de beurt en pas
+// als alles geweest is begint de ronde opnieuw. Er is geen eigen lijst om bij
+// te houden — de stapel wordt uit de geplande weken afgeleid (wat in een week
+// staat, telt als gehad), dus wissen of vervangen in de planner geeft het
+// recept vanzelf terug. `wm_stapel_v1` onthoudt alleen sinds wanneer je een
+// soort opnieuw bent begonnen. Diner is streng (bijna een harde regel); ontbijt
+// en lunch zijn zacht, tussendoortjes doen niet mee.
+const STAPEL_SK="wm_stapel_v1";
+const STAPEL_CATS={diner:{streng:true,label:"Diner"},lunch:{streng:false,label:"Lunch"},ontbijt:{streng:false,label:"Ontbijt"}};
+function stapelAlle(skip){
+  skip=skip||[];
+  const start=lsGet(STAPEL_SK,{}), keys=[];
+  for(let i=0;i<localStorage.length;i++){
+    const k=localStorage.key(i), m=k&&k.match(/^wm_week_(\d{4}-\d{2}-\d{2})$/);
+    if(m&&!skip.includes(m[1]))keys.push(m[1]);
+  }
+  keys.sort();
+  const weken=keys.map(d=>({d,w:lsGet("wm_week_"+d,null)})).filter(x=>x.w);
+  const alles=ALL(), uit={};
+  Object.keys(STAPEL_CATS).forEach(cat=>{
+    const nodig=alles.filter(rc=>rc.category===cat&&!losseCat(rc.category)&&rateScore(rc.id)>-2);
+    const ids=new Set(nodig.map(rc=>rc.id)), laatst={};
+    let gehad=new Set(), rondes=0;
+    weken.forEach(({d,w})=>{
+      DAYS.forEach(dag=>ROWS.forEach(row=>{
+        if(row.cat!==cat)return;
+        const rc=w[dag]&&w[dag][row.id];
+        if(!rc||!rc.id||isLeftover(rc)||isGeen(rc))return;
+        laatst[rc.id]=d;
+        if(start[cat]&&d<start[cat])return;
+        if(ids.has(rc.id))gehad.add(rc.id);
+      }));
+      if(ids.size&&[...ids].every(id=>gehad.has(id))){gehad=new Set();rondes++;}
+    });
+    uit[cat]={gehad,ids,laatst,totaal:nodig.length,rondes};
+  });
+  return uit;
+}
+// Straf in de generator en de losse kiezer. Een recept met een duim omhoog
+// mag eerder terugkomen; zonder dit zou je favoriet maar één keer per ronde komen.
+function stapelStraf(rc,stapel,schaal){
+  const st=stapel&&stapel[rc.category];
+  if(!st||!st.gehad.has(rc.id))return 0;
+  const liked=rateScore(rc.id)>=1, streng=STAPEL_CATS[rc.category].streng;
+  return (streng?(liked?4:60):(liked?0.8:2.2))*(schaal||1);
+}
+function stapelReset(cat){
+  const d=new Date(), p=n=>String(n).padStart(2,"0");
+  const nu=`${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())}`;
+  lsSet(STAPEL_SK,{...lsGet(STAPEL_SK,{}),[cat]:nu});
+  set({});toast(`${STAPEL_CATS[cat].label}: stapel opnieuw begonnen`);
+}
+function stapelDatum(d){
+  try{return new Date(d).toLocaleDateString("nl-NL",{day:"numeric",month:"short"});}catch(e){return d;}
+}
 // Eerste woord van de naam ("Kip", "Pasta", "Wraps"): twee gerechten met
 // hetzelfde beginwoord in één week voelen als hetzelfde eten.
 const naamStam=rc=>String(rc&&rc.name||"").trim().toLowerCase().split(/\s+/)[0]||"";
 function genScore(rc, ctx){
   let s = Math.random() * 2.2;                    // genoeg ruis om echt te wisselen
   if(ctx.usedIds.has(rc.id)) s -= 100;            // niet twee keer dezelfde week
+  s -= stapelStraf(rc, ctx.stapel);               // eerst alles één keer, dan pas opnieuw
   s -= (ctx.recent&&ctx.recent[rc.id]||0) * 2.6;  // pas gegeten? even iets anders
   if(ctx.stammen&&ctx.stammen[naamStam(rc)]) s -= 1.2 * ctx.stammen[naamStam(rc)];
   if(S.wiz.useRatings){
@@ -4317,7 +4387,7 @@ function wizToggleLock(wo,day,rowId){
 function wizRerollSlot(wo,day,rowId){
   const row=ROWS.find(r=>r.id===rowId);if(!row)return;
   if(aanpakWaarde(wo,day,row)==="leeg"){toast("Dit vakje staat op leeg laten");return;}
-  const ctx={used:{},usedIds:new Set(),recent:recentlyUsed(8,wo)};
+  const ctx={used:{},usedIds:new Set(),recent:recentlyUsed(8,wo),stapel:stapelAlle([mondayStr(wo)])};
   Object.values(S.wiz.preview||{}).forEach(w=>Object.values(w||{}).forEach(d=>{
     Object.entries(d||{}).forEach(([rid,rc])=>{
       if(!rc||isLeftover(rc))return;
@@ -4365,7 +4435,7 @@ function wizToggleWeek(wo){
 function wizGenPreview(force){
   const prev = {}; // {wo: {day: {rowId: rc}}}
   const old = S.wiz.preview || {};
-  const ctx = {used:{}, usedIds:new Set(), recent:recentlyUsed(8,Math.min(...wizWeeks()))};
+  const ctx = {used:{}, usedIds:new Set(), recent:recentlyUsed(8,Math.min(...wizWeeks())), stapel:stapelAlle(wizWeeks().map(mondayStr))};
 
   // Vastgezette slots eerst inlezen: ze staan vast én ze tellen mee als
   // context, zodat de rest van de week erop aansluit.
